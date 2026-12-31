@@ -50,7 +50,6 @@ PRESETS = {
         "policy_amount": 100000.0,
         "policy_active": "Yes",
         "incident_description": "Hospitalization due to accident",
-        "documents": list(available_documents),
     },
     "Manual Review (High Amount)": {
         "claim_id": "CLM1002",
@@ -59,7 +58,6 @@ PRESETS = {
         "policy_amount": 100000.0,
         "policy_active": "Yes",
         "incident_description": "Major orthopedic surgery",
-        "documents": list(available_documents),
     },
     "Reject (Inactive Policy)": {
         "claim_id": "CLM1003",
@@ -68,7 +66,6 @@ PRESETS = {
         "policy_amount": 100000.0,
         "policy_active": "No",
         "incident_description": "Emergency room visit",
-        "documents": list(available_documents),
     },
     "Manual Review (Missing Docs)": {
         "claim_id": "CLM1004",
@@ -77,7 +74,6 @@ PRESETS = {
         "policy_amount": 100000.0,
         "policy_active": "Yes",
         "incident_description": "Outpatient diagnostic tests",
-        "documents": ["identity_proof", "medical_bill"],
     },
 }
 
@@ -95,12 +91,6 @@ for col, (label, values) in zip(preset_cols, PRESETS.items()):
     if col.button(label, width="stretch"):
         for key, val in values.items():
             st.session_state[key] = val
-
-doc_mode = st.radio(
-    "Document input mode",
-    ["Quick Demo (Select)", "Upload Files (PDF / TXT)"],
-    horizontal=True,
-)
 
 with st.form("claim_form"):
 
@@ -141,22 +131,15 @@ with st.form("claim_form"):
             key="incident_description"
         )
 
-    st.subheader("Document Verification")
+    st.subheader("Document Verification (PDF / TXT)")
 
     uploaded_files = {}
-    if doc_mode == "Upload Files (PDF / TXT)":
-        upload_cols = st.columns(len(available_documents))
-        for col, doc_name in zip(upload_cols, available_documents):
-            uploaded_files[doc_name] = col.file_uploader(
-                doc_name.replace("_", " ").title(),
-                type=["pdf", "txt"],
-                key=f"upload_{doc_name}",
-            )
-    else:
-        documents = st.multiselect(
-            "Select submitted documents",
-            available_documents,
-            key="documents"
+    upload_cols = st.columns(len(available_documents))
+    for col, doc_name in zip(upload_cols, available_documents):
+        uploaded_files[doc_name] = col.file_uploader(
+            doc_name.replace("_", " ").title(),
+            type=["pdf", "txt"],
+            key=f"upload_{doc_name}",
         )
 
     submitted = st.form_submit_button(
@@ -175,19 +158,16 @@ if submitted:
 
         try:
             document_texts = {}
-            if doc_mode == "Upload Files (PDF / TXT)":
-                submitted_documents = []
-                for doc_name, uploaded_file in uploaded_files.items():
-                    if uploaded_file is not None:
-                        submitted_documents.append(doc_name)
-                        text = extract_text_from_upload(
-                            uploaded_file.getvalue(),
-                            uploaded_file.name,
-                        )
-                        if text:
-                            document_texts[doc_name] = text
-            else:
-                submitted_documents = documents
+            submitted_documents = []
+            for doc_name, uploaded_file in uploaded_files.items():
+                if uploaded_file is not None:
+                    submitted_documents.append(doc_name)
+                    text = extract_text_from_upload(
+                        uploaded_file.getvalue(),
+                        uploaded_file.name,
+                    )
+                    if text:
+                        document_texts[doc_name] = text
 
             claim = InsuranceClaim(
                 claim_id=claim_id.strip(),
