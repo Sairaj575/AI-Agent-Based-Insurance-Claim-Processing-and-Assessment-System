@@ -21,14 +21,14 @@ The application provides a Streamlit-based interface through which users can ent
 ## Key Features
 
 - **Multi-Agent Architecture:** Multiple specialized agents handle different insurance claim processing tasks.
-- **Document Verification:** Identifies missing documents by comparing submitted and required documents.
+- **Document Upload & Verification:** Accepts PDF/TXT uploads (`identity_proof`, `medical_bill`, `hospital_report`), extracts text with PyMuPDF, identifies missing documents, and uses AI structured extraction to cross-check patient name and billed amount against the claim form.
 - **Eligibility Assessment:** Checks insurance policy status and claim amount against policy coverage.
 - **Risk Assessment:** Calculates an illustrative risk score and assigns a risk level.
-- **AI-Powered Claim Summary:** Uses Groq LLM to generate a natural-language claim summary.
+- **Structured AI Claim Summary:** Uses Groq LLM (`with_structured_output`) to generate a structured summary (`overview`, `key_risk_factors`, `recommended_next_steps`).
 - **LangGraph Orchestration:** Coordinates agents and manages workflow execution.
 - **Conditional Routing:** Routes claims to approval, rejection, or manual review outcomes.
-- **Interactive Web Interface:** Streamlit frontend for submitting and processing insurance claims.
-- **Fallback Mechanism:** Provides a Python-based summary when the LLM is unavailable.
+- **Interactive Web Interface:** Streamlit frontend with quick demo presets, file uploaders, discrepancy alerts, session claim history, and downloadable PDF assessment reports.
+- **Fallback Mechanism:** Provides Python-based fallback logic for both document parsing and claim summarization when the Groq LLM is unavailable.
 
 ## System Architecture
 
@@ -77,16 +77,18 @@ The application provides a Streamlit-based interface through which users can ent
 
 ### 1. Document Verification Agent
 
-Responsible for checking whether all required insurance documents have been submitted.
+Responsible for checking whether all required insurance documents have been submitted and verifying their contents against the claim details.
 
 **Responsibilities:**
-- Compares submitted documents with required documents.
-- Identifies missing documents.
-- Returns document verification status.
+- Compares submitted documents with required documents to identify missing files.
+- Extracts plain text from uploaded PDF (via PyMuPDF) and TXT files.
+- Uses Groq LLM with structured output (`DocumentExtractionResult`)—with a regex-based Python fallback—to extract `patient_name`, `billed_amount`, and `document_type_detected`.
+- Cross-checks extracted patient name and billed amount against the claim form to flag discrepancies.
 
 **Output:**
-- Document status: Complete or Incomplete.
+- Document status: `Complete` or `Incomplete`.
 - List of missing documents.
+- Extracted document details and any detected mismatches.
 
 ### 2. Eligibility and Risk Assessment Agent
 
@@ -118,17 +120,15 @@ These are illustrative project rules, not validated insurance or fraud-detection
 
 ### 3. Claim Summary Agent
 
-Generates a natural-language summary using the claim information and outputs from the previous agents.
+Generates a structured summary using the claim information and outputs from the previous agents.
 
 **Responsibilities:**
-- Summarizes insurance claim information.
-- Explains document verification results.
-- Explains eligibility and risk assessment.
-- Highlights missing documents and risk reasons.
+- Summarizes insurance claim information (`overview`).
+- Lists `key_risk_factors` (missing documents and risk reasons).
+- Suggests `recommended_next_steps` for the reviewer.
+- Does not independently approve or reject claims.
 
-**Technology:** Groq API with LangChain integration.
-
-The LLM generates summaries only. It does not independently approve or reject claims.
+**Technology:** Groq API (`GROQ_MODEL`, defaulting to `openai/gpt-oss-20b`) with LangChain `with_structured_output(ClaimSummaryOutput)` and a Python fallback.
 
 ### 4. Decision Engine
 
@@ -139,9 +139,10 @@ A Python-based decision engine evaluates the outputs from the agents and determi
 | Condition | Recommended Outcome |
 |---|---|
 | Required documents are missing | Manual Review |
+| Discrepancies detected between uploaded documents and claim details | Manual Review |
 | Claim is not eligible | Rejection |
 | Risk level is Medium or High | Manual Review |
-| Documents complete, eligible and Low risk | Approval |
+| Documents complete, no discrepancies, eligible, and Low risk | Approval |
 
 ### 5. LangGraph Workflow Orchestration
 
@@ -160,8 +161,9 @@ LangGraph coordinates the execution of the agents.
 |---|---|
 | Python | Core programming language |
 | LangGraph | Multi-agent workflow orchestration |
-| LangChain | LLM integration |
+| LangChain | LLM integration & structured output |
 | Groq API | LLM inference |
+| PyMuPDF | PDF text extraction |
 | Pydantic | Data validation and schema management |
 | Streamlit | Interactive web application |
 | python-dotenv | Environment variable management |
@@ -184,6 +186,9 @@ AI-Agent-Based-Insurance-Claim-Processing-and-Assessment-System/
 ├── workflow/
 │   ├── __init__.py
 │   └── graph.py
+│
+├── utils/
+│   └── pdf_report.py
 │
 ├── app.py
 ├── main.py
@@ -269,6 +274,7 @@ The project includes test scenarios for:
 | Active policy, complete documents, medium risk | Manual Review |
 | Inactive policy | Reject |
 | Missing required documents | Manual Review |
+| Uploaded PDF with mismatched billed amount | Manual Review |
 
 ## Deployment
 

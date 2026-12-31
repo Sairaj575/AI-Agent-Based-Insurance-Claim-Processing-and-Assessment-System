@@ -60,6 +60,10 @@ def decision_node(state: ClaimState):
         decision = "manual_review"
         reason = "Required insurance documents are missing."
 
+    elif document_result.get("mismatches"):
+        decision = "manual_review"
+        reason = "Document verification detected discrepancies between uploaded documents and claim details."
+
     elif eligibility_result["eligibility"] == "Not Eligible":
         decision = "reject"
         reason = "The claim does not satisfy the insurance policy eligibility criteria."
