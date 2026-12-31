@@ -45,7 +45,6 @@ def summary_node(state: ClaimState):
         claim,
         state["document_result"],
         state["eligibility_result"],
-        use_gemini=True
     )
 
     return {"summary_result": result}

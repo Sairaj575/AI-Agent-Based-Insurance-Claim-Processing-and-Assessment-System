@@ -1,21 +1,24 @@
 
-import os
 import json
+import logging
+import os
 
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
 
-def claim_summary_agent(claim, document_result, eligibility_result,use_gemini=True):
 
+def claim_summary_agent(claim, document_result, eligibility_result):
+    model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
     model = ChatGroq(
-    model="openai/gpt-oss-20b",
-    temperature=0.2,
-)
+        model=model_name,
+        temperature=0.2,
+    )
 
-    # Prepare the information for Gemini
+    # Prepare claim and agent outputs for Groq
     claim_data = claim.model_dump()
 
     prompt = f"""
@@ -43,12 +46,6 @@ def claim_summary_agent(claim, document_result, eligibility_result,use_gemini=Tr
     Generate a clear and professional summary.
     """
 
-    # # Send prompt to Gemini
-    # response = model.invoke(prompt)
-
-    # return {
-    #     "claim_summary": response.content
-    # }
     try:
         response = model.invoke(prompt)
 
@@ -58,12 +55,9 @@ def claim_summary_agent(claim, document_result, eligibility_result,use_gemini=Tr
         }
 
     except Exception as e:
+        logger.warning("Groq API error; falling back to Python summary: %s", e)
 
-
-        print("Gemini API error:", e)
-
-    # Generate fallback summary using Python
-
+        # Generate fallback summary using Python
         summary = f"""
         Insurance Claim Summary
 
@@ -87,7 +81,7 @@ def claim_summary_agent(claim, document_result, eligibility_result,use_gemini=Tr
             {eligibility_result['risk_reasons']}
 
         Note: This summary was generated using
-        Python fallback logic because Gemini was unavailable.
+        Python fallback logic because the Groq LLM was unavailable.
         """
 
         return {
