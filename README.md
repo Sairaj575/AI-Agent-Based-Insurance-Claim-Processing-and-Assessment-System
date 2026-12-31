@@ -27,7 +27,7 @@ The application provides a Streamlit-based interface through which users can ent
 - **Structured AI Claim Summary:** Uses Groq LLM (`with_structured_output`) to generate a structured summary (`overview`, `key_risk_factors`, `recommended_next_steps`).
 - **LangGraph Orchestration:** Coordinates agents and manages workflow execution.
 - **Conditional Routing:** Routes claims to approval, rejection, or manual review outcomes.
-- **Interactive Web Interface:** Streamlit frontend with quick demo presets, file uploaders, discrepancy alerts, and session claim history.
+- **Interactive Web Interface:** Streamlit frontend with quick demo presets, file uploaders, discrepancy alerts, session claim history, and downloadable PDF assessment reports.
 - **Fallback Mechanism:** Provides Python-based fallback logic for both document parsing and claim summarization when the Groq LLM is unavailable.
 
 ## System Architecture
@@ -186,6 +186,9 @@ AI-Agent-Based-Insurance-Claim-Processing-and-Assessment-System/
 ├── workflow/
 │   ├── __init__.py
 │   └── graph.py
+│
+├── utils/
+│   └── pdf_report.py
 │
 ├── app.py
 ├── main.py
