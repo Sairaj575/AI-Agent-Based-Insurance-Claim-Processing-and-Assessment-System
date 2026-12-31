@@ -12,6 +12,7 @@ except FileNotFoundError:
 
 from agents.document_agent import extract_text_from_upload
 from schemas.claim import InsuranceClaim
+from utils.pdf_report import generate_claim_report_pdf
 from workflow.graph import claim_workflow
 
 
@@ -187,139 +188,154 @@ if submitted:
                     "claim": claim
                 })
 
-            st.success("Claim processing completed!")
-
-            st.divider()
-
-            # Document verification
-            st.header("1. Document Verification")
-
-            doc_result = result["document_result"]
-
-            st.write(
-                "Document Status:",
-                doc_result["document_status"]
-            )
-
-            if doc_result["missing_documents"]:
-                st.warning(
-                    "Missing Documents: "
-                    + ", ".join(doc_result["missing_documents"])
-                )
-            else:
-                st.success("All required documents submitted.")
-
-            extracted_data = doc_result.get("extracted_data")
-            if extracted_data:
-                st.markdown("**Extracted Document Details:**")
-                ext_col1, ext_col2, ext_col3 = st.columns(3)
-                ext_col1.metric(
-                    "Extracted Patient Name",
-                    extracted_data.get("patient_name") or "Not found",
-                )
-                billed = extracted_data.get("billed_amount")
-                ext_col2.metric(
-                    "Extracted Billed Amount",
-                    f"₹{billed:,.2f}" if billed is not None else "Not found",
-                )
-                ext_col3.metric(
-                    "Extraction Method",
-                    doc_result.get("extraction_status", "skipped"),
-                )
-
-            mismatches = doc_result.get("mismatches", [])
-            if mismatches:
-                for mismatch in mismatches:
-                    st.error("Discrepancy Detected: " + mismatch)
-
-            # Eligibility and risk
-            st.header("2. Eligibility and Risk Assessment")
-
-            eligibility = result["eligibility_result"]
-
-            col1, col2, col3 = st.columns(3)
-
-            col1.metric(
-                "Eligibility",
-                eligibility["eligibility"]
-            )
-
-            col2.metric(
-                "Risk Score",
-                eligibility["risk_score"]
-            )
-
-            col3.metric(
-                "Risk Level",
-                eligibility["risk_level"]
-            )
-
-            if eligibility["risk_reasons"]:
-                st.write("Risk Reasons:")
-                for reason in eligibility["risk_reasons"]:
-                    st.write("- " + reason)
-
-            # Claim summary
-            st.header("3. Claim Summary")
-
-            summary_res = result["summary_result"]
-            structured = summary_res.get("structured_summary")
-
-            if structured:
-                st.write(structured["overview"])
-
-                if structured.get("key_risk_factors"):
-                    st.markdown("**Key Risk Factors:**")
-                    for factor in structured["key_risk_factors"]:
-                        st.write("- " + factor)
-
-                if structured.get("recommended_next_steps"):
-                    st.markdown("**Recommended Next Steps:**")
-                    for step in structured["recommended_next_steps"]:
-                        st.write("- " + step)
-            else:
-                st.write(summary_res["claim_summary"])
-
-            st.caption(
-                "Summary method: "
-                + summary_res["status"]
-            )
-
-            # Final decision
- 
-            st.header("4. Final Decision")
-
-            decision = result["decision"]
-
-            if decision == "approve":
-                st.success("Claim Recommended for Approval")
-
-            elif decision == "reject":
-                st.error("Claim Recommended for Rejection")
-
-            else:
-                st.warning("Claim Requires Manual Review")
-
-            st.write("Reason:", result["decision_reason"])
-
-            st.caption(
-                "This is a demonstration system. Final insurance "
-                "decisions require appropriate human review."
-            )
+            st.session_state.last_result = result
+            st.session_state.last_report_pdf = generate_claim_report_pdf(claim, result)
+            st.session_state.last_report_filename = f"claim_report_{claim.claim_id}.pdf"
 
             st.session_state.claim_history.append({
                 "Claim ID": claim.claim_id,
                 "Customer": claim.customer_name,
                 "Claim Amount (₹)": claim.claim_amount,
-                "Documents": doc_result["document_status"],
-                "Eligibility": eligibility["eligibility"],
-                "Risk Level": eligibility["risk_level"],
-                "Decision": decision,
-                "Summary Mode": summary_res["status"],
+                "Documents": result["document_result"]["document_status"],
+                "Eligibility": result["eligibility_result"]["eligibility"],
+                "Risk Level": result["eligibility_result"]["risk_level"],
+                "Decision": result["decision"],
+                "Summary Mode": result["summary_result"]["status"],
             })
 
         except Exception as e:
             st.error(f"Error processing claim: {e}")
+
+
+if st.session_state.get("last_result"):
+    result = st.session_state.last_result
+
+    st.success("Claim processing completed!")
+
+    st.divider()
+
+    # Document verification
+    st.header("1. Document Verification")
+
+    doc_result = result["document_result"]
+
+    st.write(
+        "Document Status:",
+        doc_result["document_status"]
+    )
+
+    if doc_result["missing_documents"]:
+        st.warning(
+            "Missing Documents: "
+            + ", ".join(doc_result["missing_documents"])
+        )
+    else:
+        st.success("All required documents submitted.")
+
+    extracted_data = doc_result.get("extracted_data")
+    if extracted_data:
+        st.markdown("**Extracted Document Details:**")
+        ext_col1, ext_col2, ext_col3 = st.columns(3)
+        ext_col1.metric(
+            "Extracted Patient Name",
+            extracted_data.get("patient_name") or "Not found",
+        )
+        billed = extracted_data.get("billed_amount")
+        ext_col2.metric(
+            "Extracted Billed Amount",
+            f"₹{billed:,.2f}" if billed is not None else "Not found",
+        )
+        ext_col3.metric(
+            "Extraction Method",
+            doc_result.get("extraction_status", "skipped"),
+        )
+
+    mismatches = doc_result.get("mismatches", [])
+    if mismatches:
+        for mismatch in mismatches:
+            st.error("Discrepancy Detected: " + mismatch)
+
+    # Eligibility and risk
+    st.header("2. Eligibility and Risk Assessment")
+
+    eligibility = result["eligibility_result"]
+
+    col1, col2, col3 = st.columns(3)
+
+    col1.metric(
+        "Eligibility",
+        eligibility["eligibility"]
+    )
+
+    col2.metric(
+        "Risk Score",
+        eligibility["risk_score"]
+    )
+
+    col3.metric(
+        "Risk Level",
+        eligibility["risk_level"]
+    )
+
+    if eligibility["risk_reasons"]:
+        st.write("Risk Reasons:")
+        for reason in eligibility["risk_reasons"]:
+            st.write("- " + reason)
+
+    # Claim summary
+    st.header("3. Claim Summary")
+
+    summary_res = result["summary_result"]
+    structured = summary_res.get("structured_summary")
+
+    if structured:
+        st.write(structured["overview"])
+
+        if structured.get("key_risk_factors"):
+            st.markdown("**Key Risk Factors:**")
+            for factor in structured["key_risk_factors"]:
+                st.write("- " + factor)
+
+        if structured.get("recommended_next_steps"):
+            st.markdown("**Recommended Next Steps:**")
+            for step in structured["recommended_next_steps"]:
+                st.write("- " + step)
+    else:
+        st.write(summary_res["claim_summary"])
+
+    st.caption(
+        "Summary method: "
+        + summary_res["status"]
+    )
+
+    # Final decision
+    st.header("4. Final Decision")
+
+    decision = result["decision"]
+
+    if decision == "approve":
+        st.success("Claim Recommended for Approval")
+
+    elif decision == "reject":
+        st.error("Claim Recommended for Rejection")
+
+    else:
+        st.warning("Claim Requires Manual Review")
+
+    st.write("Reason:", result["decision_reason"])
+
+    st.caption(
+        "This is a demonstration system. Final insurance "
+        "decisions require appropriate human review."
+    )
+
+    if st.session_state.get("last_report_pdf"):
+        st.download_button(
+            label="Download Assessment Report (PDF)",
+            data=st.session_state.last_report_pdf,
+            file_name=st.session_state.get("last_report_filename", "claim_report.pdf"),
+            mime="application/pdf",
+        )
 
 
 if st.session_state.claim_history:
