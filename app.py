@@ -10,6 +10,7 @@ try:
 except FileNotFoundError:
     pass
 
+from agents.document_agent import extract_text_from_upload
 from schemas.claim import InsuranceClaim
 from workflow.graph import claim_workflow
 
@@ -95,6 +96,12 @@ for col, (label, values) in zip(preset_cols, PRESETS.items()):
         for key, val in values.items():
             st.session_state[key] = val
 
+doc_mode = st.radio(
+    "Document input mode",
+    ["Quick Demo (Select)", "Upload Files (PDF / TXT)"],
+    horizontal=True,
+)
+
 with st.form("claim_form"):
 
     col1, col2 = st.columns(2)
@@ -136,11 +143,21 @@ with st.form("claim_form"):
 
     st.subheader("Document Verification")
 
-    documents = st.multiselect(
-        "Select submitted documents",
-        available_documents,
-        key="documents"
-    )
+    uploaded_files = {}
+    if doc_mode == "Upload Files (PDF / TXT)":
+        upload_cols = st.columns(len(available_documents))
+        for col, doc_name in zip(upload_cols, available_documents):
+            uploaded_files[doc_name] = col.file_uploader(
+                doc_name.replace("_", " ").title(),
+                type=["pdf", "txt"],
+                key=f"upload_{doc_name}",
+            )
+    else:
+        documents = st.multiselect(
+            "Select submitted documents",
+            available_documents,
+            key="documents"
+        )
 
     submitted = st.form_submit_button(
         "Process Insurance Claim",
@@ -157,15 +174,31 @@ if submitted:
     else:
 
         try:
+            document_texts = {}
+            if doc_mode == "Upload Files (PDF / TXT)":
+                submitted_documents = []
+                for doc_name, uploaded_file in uploaded_files.items():
+                    if uploaded_file is not None:
+                        submitted_documents.append(doc_name)
+                        text = extract_text_from_upload(
+                            uploaded_file.getvalue(),
+                            uploaded_file.name,
+                        )
+                        if text:
+                            document_texts[doc_name] = text
+            else:
+                submitted_documents = documents
+
             claim = InsuranceClaim(
                 claim_id=claim_id.strip(),
                 customer_name=customer_name.strip(),
                 claim_amount=claim_amount,
                 policy_amount=policy_amount,
                 policy_active=(policy_active == "Yes"),
-                documents=documents,
+                documents=submitted_documents,
                 required_documents=available_documents,
-                incident_description=incident_description
+                incident_description=incident_description,
+                document_texts=document_texts,
             )
 
             with st.spinner("Processing insurance claim..."):
@@ -195,6 +228,29 @@ if submitted:
                 )
             else:
                 st.success("All required documents submitted.")
+
+            extracted_data = doc_result.get("extracted_data")
+            if extracted_data:
+                st.markdown("**Extracted Document Details:**")
+                ext_col1, ext_col2, ext_col3 = st.columns(3)
+                ext_col1.metric(
+                    "Extracted Patient Name",
+                    extracted_data.get("patient_name") or "Not found",
+                )
+                billed = extracted_data.get("billed_amount")
+                ext_col2.metric(
+                    "Extracted Billed Amount",
+                    f"₹{billed:,.2f}" if billed is not None else "Not found",
+                )
+                ext_col3.metric(
+                    "Extraction Method",
+                    doc_result.get("extraction_status", "skipped"),
+                )
+
+            mismatches = doc_result.get("mismatches", [])
+            if mismatches:
+                for mismatch in mismatches:
+                    st.error("Discrepancy Detected: " + mismatch)
 
             # Eligibility and risk
             st.header("2. Eligibility and Risk Assessment")
