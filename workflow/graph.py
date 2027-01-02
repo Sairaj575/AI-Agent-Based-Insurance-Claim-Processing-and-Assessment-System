@@ -114,9 +114,10 @@ builder.add_node("rejected", rejected_node)
 builder.add_node("manual_review", manual_review_node)
 
 
-# 9. Normal sequential edges
+# 9. Parallel fan-out / fan-in and sequential edges
 builder.add_edge(START, "document")
-builder.add_edge("document", "eligibility")
+builder.add_edge(START, "eligibility")
+builder.add_edge("document", "summary")
 builder.add_edge("eligibility", "summary")
 builder.add_edge("summary", "decision")
 

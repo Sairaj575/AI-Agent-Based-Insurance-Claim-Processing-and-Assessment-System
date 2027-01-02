@@ -21,7 +21,7 @@ The application provides a Streamlit-based interface through which users can ent
 ## Key Features
 
 - **Multi-Agent Architecture:** Multiple specialized agents handle different insurance claim processing tasks.
-- **Document Upload & Verification:** Accepts PDF/TXT uploads (`identity_proof`, `medical_bill`, `hospital_report`), extracts text with PyMuPDF, identifies missing documents, and uses AI structured extraction to cross-check patient name and billed amount against the claim form.
+- **Document Upload, OCR & Verification:** Accepts multi-file PDF, TXT, and image (`PNG`/`JPG`/`JPEG`) uploads (`identity_proof`, `medical_bill`, `hospital_report`, `insurance_document`), extracts text with PyMuPDF and Tesseract OCR (for images and scanned PDFs), identifies missing documents, and performs per-document AI extraction to cross-check patient name, billed amount, policy coverage, and policy status against the claim form.
 - **Eligibility Assessment:** Checks insurance policy status and claim amount against policy coverage.
 - **Risk Assessment:** Calculates an illustrative risk score and assigns a risk level.
 - **Structured AI Claim Summary:** Uses Groq LLM (`with_structured_output`) to generate a structured summary (`overview`, `key_risk_factors`, `recommended_next_steps`).
@@ -39,26 +39,20 @@ The application provides a Streamlit-based interface through which users can ent
            STREAMLIT INTERFACE
                    |
                    v
-           INSURANCE CLAIM DATA
-                   |
-                   v
-       +---------------------------+
-       |  DOCUMENT VERIFICATION    |
-       |          AGENT            |
-       +---------------------------+
-                   |
-                   v
-       +---------------------------+
-       |  ELIGIBILITY AND RISK     |
-       |     ASSESSMENT AGENT      |
-       +---------------------------+
-                   |
-                   v
-       +---------------------------+
-       |     CLAIM SUMMARY        |
-       |         AGENT            |
-       |       (Groq LLM)          |
-       +---------------------------+
+                   INSURANCE CLAIM DATA
+                       /          \
+                      v            v
++---------------------------+  +---------------------------+
+|  DOCUMENT VERIFICATION    |  |  ELIGIBILITY AND RISK     |
+|          AGENT            |  |     ASSESSMENT AGENT      |
++---------------------------+  +---------------------------+
+                      \            /
+                       v          v
+               +---------------------------+
+               |     CLAIM SUMMARY         |
+               |         AGENT             |
+               |       (Groq LLM)          |
+               +---------------------------+
                    |
                    v
        +---------------------------+
@@ -80,10 +74,10 @@ The application provides a Streamlit-based interface through which users can ent
 Responsible for checking whether all required insurance documents have been submitted and verifying their contents against the claim details.
 
 **Responsibilities:**
-- Compares submitted documents with required documents to identify missing files.
-- Extracts plain text from uploaded PDF (via PyMuPDF) and TXT files.
-- Uses Groq LLM with structured output (`DocumentExtractionResult`)—with a regex-based Python fallback—to extract `patient_name`, `billed_amount`, and `document_type_detected`.
-- Cross-checks extracted patient name and billed amount against the claim form to flag discrepancies.
+- Compares submitted documents with required documents (`identity_proof`, `medical_bill`, `hospital_report`, `insurance_document`) to identify missing files.
+- Extracts text from uploaded PDFs (via PyMuPDF), TXT files, and images/scanned PDFs (via Tesseract OCR with `pytesseract` and `Pillow`).
+- Runs per-document Groq structured extraction (`DocumentExtractionResult`)—with a regex-based Python fallback—to extract `patient_name`, `billed_amount`, `policy_coverage`, and `policy_active_status`.
+- Cross-checks each document's extracted fields against the claim form and flags discrepancies per document.
 
 **Output:**
 - Document status: `Complete` or `Incomplete`.
@@ -150,8 +144,8 @@ LangGraph coordinates the execution of the agents.
 
 **Workflow responsibilities:**
 - Maintains shared claim state.
-- Passes information between agents.
-- Executes agents in sequence.
+- Runs `document` and `eligibility` nodes in parallel (fan-out from `START`, fan-in to `summary`).
+- Passes combined results to the summary and decision nodes.
 - Uses conditional edges for decision-based routing.
 - Routes claims to the appropriate outcome node.
 
@@ -163,7 +157,8 @@ LangGraph coordinates the execution of the agents.
 | LangGraph | Multi-agent workflow orchestration |
 | LangChain | LLM integration & structured output |
 | Groq API | LLM inference |
-| PyMuPDF | PDF text extraction |
+| PyMuPDF | PDF text extraction and PDF report generation |
+| Tesseract OCR (`pytesseract` + `Pillow`) | OCR for uploaded images and scanned PDFs |
 | Pydantic | Data validation and schema management |
 | Streamlit | Interactive web application |
 | python-dotenv | Environment variable management |
@@ -194,6 +189,7 @@ AI-Agent-Based-Insurance-Claim-Processing-and-Assessment-System/
 ├── main.py
 ├── test_workflow.py
 ├── requirements.txt
+├── packages.txt
 ├── .gitignore
 └── README.md
 ```
