@@ -16,19 +16,27 @@ logger = logging.getLogger(__name__)
 class DocumentExtractionResult(BaseModel):
     patient_name: Optional[str] = Field(
         default=None,
-        description="Patient or policyholder full name found in the documents, or null if not found."
+        description="Patient, customer, or policyholder full name found in this document, or null if not found."
     )
     billed_amount: Optional[float] = Field(
         default=None,
-        description="Total billed or claimed monetary amount found in the medical bill/documents, or null if not found."
+        description="Total billed or claimed monetary amount found in this document, or null if not found."
+    )
+    policy_coverage: Optional[float] = Field(
+        default=None,
+        description="Policy coverage or sum insured amount found in this document, or null if not found."
+    )
+    policy_active_status: Optional[bool] = Field(
+        default=None,
+        description="True if this document states the policy is active, False if inactive/expired, or null if not stated."
     )
     document_type_detected: Optional[str] = Field(
         default=None,
-        description="Detected document type(s), e.g., medical_bill, hospital_report, identity_proof."
+        description="Detected document type, e.g., medical_bill, hospital_report, identity_proof, insurance_document."
     )
     notes: str = Field(
         default="",
-        description="Brief 1-sentence note about what was extracted from the documents."
+        description="Brief 1-sentence note about what was extracted from the document."
     )
 
 
@@ -47,44 +55,56 @@ def extract_text_from_upload(file_bytes: bytes, filename: str) -> str:
     return ""
 
 
-def _fallback_extract(combined_text: str) -> DocumentExtractionResult:
+def _fallback_extract(text: str, doc_type: str = "uploaded_document") -> DocumentExtractionResult:
     """Regex-based fallback extractor when the Groq LLM is unavailable."""
-    name_match = re.search(r"(?:Patient|Name)\s*:\s*([A-Za-z ]+)", combined_text, re.IGNORECASE)
-    amount_match = re.search(
-        r"(?:Total|Amount|Bill(?:ed)?(?:\s*Amount)?)\s*:\s*(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d+)?)",
-        combined_text,
+    name_match = re.search(
+        r"(?:Patient(?:\s*Name)?|Policyholder(?:\s*Name)?|Customer(?:\s*Name)?|Insured(?:\s*Name)?|Name)\s*:\s*([A-Za-z .]+)",
+        text,
         re.IGNORECASE,
     )
+    amount_match = re.search(
+        r"(?:Total(?:\s*Amount)?|Claim(?:\s*Amount)?|Bill(?:ed)?(?:\s*Amount)?|Amount)\s*:\s*(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d+)?)",
+        text,
+        re.IGNORECASE,
+    )
+    coverage_match = re.search(
+        r"(?:Policy\s*Coverage|Coverage(?:\s*Amount)?|Sum\s*Insured)\s*:\s*(?:₹|Rs\.?|INR)?\s*([\d,]+(?:\.\d+)?)",
+        text,
+        re.IGNORECASE,
+    )
+    status_match = re.search(
+        r"(?:Policy\s*Status|Status)\s*:\s*(Active|Inactive|Expired)",
+        text,
+        re.IGNORECASE,
+    )
+
     patient_name = name_match.group(1).strip() if name_match else None
     billed_amount = float(amount_match.group(1).replace(",", "")) if amount_match else None
+    policy_coverage = float(coverage_match.group(1).replace(",", "")) if coverage_match else None
+    policy_active_status = None
+    if status_match:
+        policy_active_status = status_match.group(1).strip().lower() == "active"
 
     return DocumentExtractionResult(
         patient_name=patient_name,
         billed_amount=billed_amount,
-        document_type_detected="uploaded_document",
+        policy_coverage=policy_coverage,
+        policy_active_status=policy_active_status,
+        document_type_detected=doc_type,
         notes="Extracted using Python fallback parser because the Groq LLM was unavailable.",
     )
 
 
-def _analyze_document_texts(document_texts: Dict[str, str]):
-    """Run structured AI extraction over uploaded document texts with a Python fallback."""
-    combined_sections = [
-        f"--- {doc_type} ---\n{text[:4000]}"
-        for doc_type, text in document_texts.items()
-        if text and text.strip()
-    ]
-    if not combined_sections:
-        return None, "skipped"
-
-    combined_text = "\n\n".join(combined_sections)
+def _analyze_single_document(doc_type: str, text: str):
+    """Extract structured fields from a single uploaded document with Python fallback."""
     model_name = os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")
     prompt = f"""
     You are an insurance document verification assistant.
-    Extract structured fields from the following uploaded claim documents.
+    Extract structured fields from the following '{doc_type}' document.
     Only extract values explicitly present in the text; return null if missing.
 
-    Documents:
-    {combined_text}
+    Document ({doc_type}):
+    {text[:4000]}
     """
 
     try:
@@ -95,28 +115,43 @@ def _analyze_document_texts(document_texts: Dict[str, str]):
         extracted: DocumentExtractionResult = model.invoke(prompt)
         return extracted, "success"
     except Exception as e:
-        logger.warning("Groq document extraction error; using fallback parser: %s", e)
-        return _fallback_extract(combined_text), "fallback"
+        logger.warning("Groq document extraction error for %s; using fallback parser: %s", doc_type, e)
+        return _fallback_extract(text, doc_type=doc_type), "fallback"
 
 
-def _find_mismatches(claim, extracted: Optional[DocumentExtractionResult]) -> List[str]:
-    """Cross-check extracted document fields against the submitted claim form."""
-    if not extracted:
-        return []
-
+def _find_mismatches_for_doc(claim, doc_type: str, extracted: DocumentExtractionResult) -> List[str]:
+    """Cross-check one document's extracted fields against the submitted claim form."""
     mismatches = []
+    label = doc_type.replace("_", " ").title()
+
     if extracted.patient_name:
         if extracted.patient_name.strip().lower() != claim.customer_name.strip().lower():
             mismatches.append(
-                f"Patient name in document ('{extracted.patient_name}') does not match "
+                f"[{label}] Name in document ('{extracted.patient_name}') does not match "
                 f"customer name ('{claim.customer_name}')."
             )
 
     if extracted.billed_amount is not None:
         if abs(extracted.billed_amount - claim.claim_amount) > 1.0:
             mismatches.append(
-                f"Billed amount in document (₹{extracted.billed_amount:,.2f}) does not match "
+                f"[{label}] Claim/Billed amount in document (₹{extracted.billed_amount:,.2f}) does not match "
                 f"claimed amount (₹{claim.claim_amount:,.2f})."
+            )
+
+    if extracted.policy_coverage is not None:
+        if abs(extracted.policy_coverage - claim.policy_amount) > 1.0:
+            mismatches.append(
+                f"[{label}] Policy coverage in document (₹{extracted.policy_coverage:,.2f}) does not match "
+                f"entered policy coverage (₹{claim.policy_amount:,.2f})."
+            )
+
+    if extracted.policy_active_status is not None:
+        if extracted.policy_active_status != claim.policy_active:
+            doc_status_str = "Active" if extracted.policy_active_status else "Inactive"
+            form_status_str = "Active" if claim.policy_active else "Inactive"
+            mismatches.append(
+                f"[{label}] Policy status in document ('{doc_status_str}') does not match "
+                f"entered policy status ('{form_status_str}')."
             )
 
     return mismatches
@@ -127,17 +162,49 @@ def document_verification_agent(claim):
     required_documents = set(claim.required_documents)
     missing_documents = required_documents - submitted_documents
 
-    extracted, extraction_status = _analyze_document_texts(
-        getattr(claim, "document_texts", {}) or {}
-    )
-    mismatches = _find_mismatches(claim, extracted)
+    document_texts: Dict[str, str] = getattr(claim, "document_texts", {}) or {}
+    all_mismatches: List[str] = []
+    statuses: List[str] = []
+    merged_extracted: Dict[str, Optional[object]] = {
+        "patient_name": None,
+        "billed_amount": None,
+        "policy_coverage": None,
+        "policy_active_status": None,
+        "document_type_detected": None,
+        "notes": "",
+    }
+    has_any_extraction = False
+
+    for doc_type, text in document_texts.items():
+        if not text or not text.strip():
+            continue
+
+        extracted, status = _analyze_single_document(doc_type, text)
+        statuses.append(status)
+        has_any_extraction = True
+
+        all_mismatches.extend(_find_mismatches_for_doc(claim, doc_type, extracted))
+
+        for field in ("patient_name", "billed_amount", "policy_coverage", "policy_active_status"):
+            val = getattr(extracted, field)
+            if val is not None:
+                merged_extracted[field] = val
+        merged_extracted["document_type_detected"] = doc_type
+        merged_extracted["notes"] = extracted.notes
+
+    if not has_any_extraction:
+        extraction_status = "skipped"
+        extracted_data = None
+    else:
+        extraction_status = "success" if all(s == "success" for s in statuses) else "fallback"
+        extracted_data = merged_extracted
 
     document_status = "Incomplete" if missing_documents else "Complete"
 
     return {
         "document_status": document_status,
         "missing_documents": list(missing_documents),
-        "extracted_data": extracted.model_dump() if extracted else None,
-        "mismatches": mismatches,
+        "extracted_data": extracted_data,
+        "mismatches": all_mismatches,
         "extraction_status": extraction_status,
     }

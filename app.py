@@ -40,7 +40,8 @@ st.header("Enter Insurance Claim Details")
 available_documents = [
     "identity_proof",
     "medical_bill",
-    "hospital_report"
+    "hospital_report",
+    "insurance_document",
 ]
 
 PRESETS = {
@@ -135,13 +136,14 @@ with st.form("claim_form"):
     st.subheader("Document Verification (PDF / TXT)")
 
     uploaded_files = {}
-    upload_cols = st.columns(len(available_documents))
-    for col, doc_name in zip(upload_cols, available_documents):
-        uploaded_files[doc_name] = col.file_uploader(
-            doc_name.replace("_", " ").title(),
-            type=["pdf", "txt"],
-            key=f"upload_{doc_name}",
-        )
+    for row_start in range(0, len(available_documents), 2):
+        upload_cols = st.columns(2)
+        for col, doc_name in zip(upload_cols, available_documents[row_start:row_start + 2]):
+            uploaded_files[doc_name] = col.file_uploader(
+                doc_name.replace("_", " ").title(),
+                type=["pdf", "txt"],
+                key=f"upload_{doc_name}",
+            )
 
     submitted = st.form_submit_button(
         "Process Insurance Claim",
@@ -235,7 +237,7 @@ if st.session_state.get("last_result"):
     extracted_data = doc_result.get("extracted_data")
     if extracted_data:
         st.markdown("**Extracted Document Details:**")
-        ext_col1, ext_col2, ext_col3 = st.columns(3)
+        ext_col1, ext_col2, ext_col3, ext_col4 = st.columns(4)
         ext_col1.metric(
             "Extracted Patient Name",
             extracted_data.get("patient_name") or "Not found",
@@ -245,7 +247,12 @@ if st.session_state.get("last_result"):
             "Extracted Billed Amount",
             f"₹{billed:,.2f}" if billed is not None else "Not found",
         )
+        coverage = extracted_data.get("policy_coverage")
         ext_col3.metric(
+            "Extracted Policy Coverage",
+            f"₹{coverage:,.2f}" if coverage is not None else "Not found",
+        )
+        ext_col4.metric(
             "Extraction Method",
             doc_result.get("extraction_status", "skipped"),
         )

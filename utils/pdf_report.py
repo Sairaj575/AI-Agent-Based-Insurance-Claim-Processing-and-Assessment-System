@@ -75,6 +75,9 @@ def generate_claim_report_pdf(claim: InsuranceClaim, result: Dict[str, Any]) -> 
         billed = extracted.get("billed_amount")
         billed_str = f"Rs. {billed:,.2f}" if billed is not None else "Not found"
         add_line(f"Extracted Billed Amount: {billed_str}")
+        coverage = extracted.get("policy_coverage")
+        coverage_str = f"Rs. {coverage:,.2f}" if coverage is not None else "Not found"
+        add_line(f"Extracted Policy Coverage: {coverage_str}")
         add_line(f"Extraction Method: {doc_res.get('extraction_status', 'skipped')}")
 
     mismatches = doc_res.get("mismatches") or []
