@@ -4,3 +4,5 @@ pydantic
 streamlit
 python-dotenv
 pymupdf
+pytesseract
+pillow

@@ -1,11 +1,14 @@
+import io
 import logging
 import os
 import re
 from typing import Dict, List, Optional
 
 import pymupdf
+import pytesseract
 from dotenv import load_dotenv
 from langchain_groq import ChatGroq
+from PIL import Image
 from pydantic import BaseModel, Field
 
 load_dotenv()
@@ -40,16 +43,39 @@ class DocumentExtractionResult(BaseModel):
     )
 
 
+IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff")
+
+
+def _ocr_image(image: Image.Image) -> str:
+    """Run Tesseract OCR on a PIL Image, returning empty string on failure."""
+    try:
+        return pytesseract.image_to_string(image).strip()
+    except Exception as e:
+        logger.warning("Tesseract OCR failed: %s", e)
+        return ""
+
+
 def extract_text_from_upload(file_bytes: bytes, filename: str) -> str:
-    """Extract plain text from an uploaded PDF or TXT file."""
+    """Extract plain text from an uploaded PDF (with OCR fallback), image, or TXT file."""
     lower_name = filename.lower()
     if lower_name.endswith(".pdf"):
         doc = pymupdf.open(stream=file_bytes, filetype="pdf")
         try:
-            pages = [page.get_text("text") for page in doc]
+            pages = []
+            for page in doc:
+                text = page.get_text("text").strip()
+                if not text:
+                    pix = page.get_pixmap(dpi=200)
+                    img = Image.open(io.BytesIO(pix.tobytes("png")))
+                    text = _ocr_image(img)
+                if text:
+                    pages.append(text)
             return "\n".join(pages).strip()
         finally:
             doc.close()
+    if lower_name.endswith(IMAGE_EXTENSIONS):
+        img = Image.open(io.BytesIO(file_bytes))
+        return _ocr_image(img)
     if lower_name.endswith(".txt"):
         return file_bytes.decode("utf-8", errors="replace").strip()
     return ""

@@ -133,7 +133,7 @@ with st.form("claim_form"):
             key="incident_description"
         )
 
-    st.subheader("Document Verification (PDF / TXT)")
+    st.subheader("Document Verification (PDF / TXT / Image)")
 
     uploaded_files = {}
     for row_start in range(0, len(available_documents), 2):
@@ -141,7 +141,8 @@ with st.form("claim_form"):
         for col, doc_name in zip(upload_cols, available_documents[row_start:row_start + 2]):
             uploaded_files[doc_name] = col.file_uploader(
                 doc_name.replace("_", " ").title(),
-                type=["pdf", "txt"],
+                type=["pdf", "txt", "png", "jpg", "jpeg"],
+                accept_multiple_files=True,
                 key=f"upload_{doc_name}",
             )
 
@@ -162,15 +163,16 @@ if submitted:
         try:
             document_texts = {}
             submitted_documents = []
-            for doc_name, uploaded_file in uploaded_files.items():
-                if uploaded_file is not None:
+            for doc_name, files in uploaded_files.items():
+                if files:
                     submitted_documents.append(doc_name)
-                    text = extract_text_from_upload(
-                        uploaded_file.getvalue(),
-                        uploaded_file.name,
-                    )
-                    if text:
-                        document_texts[doc_name] = text
+                    texts = [
+                        extract_text_from_upload(f.getvalue(), f.name)
+                        for f in files
+                    ]
+                    combined = "\n\n".join(t for t in texts if t)
+                    if combined:
+                        document_texts[doc_name] = combined
 
             claim = InsuranceClaim(
                 claim_id=claim_id.strip(),
